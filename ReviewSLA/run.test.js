@@ -19,7 +19,7 @@ const requestedItem = (login, iso) => ({ __typename: 'ReviewRequestedEvent', cre
 
 // A fake org: open PRs (as GraphQL nodes, rebuilt on every query so comments written by one run
 // are read by the next), teams, Slack, Confluence and the PTO calendar.
-function world({ prs, out = [], failRepo, failComments = false, isPrivate = true, repoList }) {
+function world({ prs, out = [], failRepo, failComments = false, isPrivate = true, repoList, confluenceStatus }) {
   const calls = { dms: [], posts: [], comments: [], edits: [], assign: [], unassign: [], requested: [], puts: [], graphql: 0 };
   const state = new Map(prs.map((p) => [p.number, { repo: 'StaflLib', author: 'alovelace', base: 'main', isDraft: false, additions: 300, timeline: [], assignees: [], comments: [], headRefOid: 'head', reviewCommits: {}, ...p }]));
   let commentId = 100;
@@ -98,7 +98,8 @@ function world({ prs, out = [], failRepo, failComments = false, isPrivate = true
       (message.channel.startsWith('U') ? calls.dms : calls.posts).push(message);
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     }
-    if (url.includes('/rest/api/content/')) {
+    if (url.includes('/api/v2/pages/')) {
+      if (confluenceStatus) return { ok: false, status: confluenceStatus, text: async () => '{"message":"GoneException: This deprecated endpoint has been removed"}' };
       if (options.method === 'PUT') {
         const update = JSON.parse(options.body);
         calls.puts.push(update);
@@ -354,7 +355,7 @@ test('the dashboard lists every review owed, linked to Graphite, with overdue on
   const second = { number: 2, head: 'feature/b', assignees: ['ghopper'], timeline: [{ __typename: 'AssignedEvent', createdAt: '2026-10-01T23:00:00Z', assignee: userNode('ghopper') }] };
   const w = world({ prs: [onePr(), second] });
   await go(w, { now: '2026-10-02T00:00:00Z' });
-  const page = w.calls.puts.at(-1).body.storage.value;
+  const page = w.calls.puts.at(-1).body.value;
   assert.ok(page.includes(
     '<tr><td>Person ghopper</td><td>1 overdue</td><td><ul>' +
       '<li><a href="https://app.graphite.com/github/pr/StaflSystems/StaflLib/1">StaflLib#1</a>: first response, <strong>overdue since Thu Oct 1, 17:00</strong></li>' +
@@ -372,8 +373,30 @@ test('the dashboard saves a new version only when its content changes, as a mino
   assert.deepStrictEqual([w.calls.puts[0].version.number, w.calls.puts[0].version.minorEdit], [4, true]);
   await go(w, { now: '2026-10-02T00:00:00Z' });
   assert.strictEqual(w.calls.puts.length, 2);
-  assert.match(w.calls.puts[1].body.storage.value, /<td>Person ghopper<\/td><td>1 overdue<\/td>/);
-  assert.match(w.calls.puts[1].body.storage.value, /<td>Person dvaughan<\/td><td>✅<\/td>/);
+  assert.match(w.calls.puts[1].body.value, /<td>Person ghopper<\/td><td>1 overdue<\/td>/);
+  assert.match(w.calls.puts[1].body.value, /<td>Person dvaughan<\/td><td>✅<\/td>/);
+});
+
+test('the dashboard updates through the v2 pages API, keeping the title', async () => {
+  const w = world({ prs: [onePr()] });
+  await go(w, { now: '2026-10-01T18:00:00Z' });
+  const put = w.calls.puts[0];
+  assert.deepStrictEqual(
+    [put.id, put.status, put.title, put.body.representation, put.version.number, put.version.minorEdit],
+    ['42', 'current', 'Review Dashboard', 'storage', 4, true],
+  );
+  assert.match(put.version.message, /^review-sla [0-9a-f]{16}$/);
+});
+
+test('a dashboard Confluence refuses is a warning that says why, and the rest of the run carries on', async () => {
+  const w = world({ prs: [onePr()], confluenceStatus: 410 });
+  const { logs } = await go(w, { now: '2026-10-02T00:00:00Z' });
+  assert.ok(logs.includes(
+    'WARN Couldn\'t update the dashboard (Confluence: reading the page returned HTTP 410: ' +
+      '{"message":"GoneException: This deprecated endpoint has been removed"}).',
+  ), logs.join('\n'));
+  assert.strictEqual(w.calls.puts.length, 0);
+  assert.strictEqual(w.calls.dms.length, 2);
 });
 
 test('a repo that can\'t be read is a warning, and the other repos carry on', async () => {
@@ -432,7 +455,7 @@ test('only the review team\'s assignees are tracked, so other teams\' PRs are le
   const w = world({ prs: [onePr(), { number: 2, head: 'feature/b', assignees: ['webdev'] }] });
   await go(w, { now: '2026-10-02T00:00:00Z' });
   assert.deepStrictEqual(w.calls.comments.map((c) => c.issue_number), [1]);
-  assert.ok(w.calls.puts.at(-1).body.storage.value.indexOf('webdev') === -1);
+  assert.ok(w.calls.puts.at(-1).body.value.indexOf('webdev') === -1);
 });
 
 test('if the review team can\'t be read, nothing is checked or changed', async () => {

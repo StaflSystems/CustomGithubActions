@@ -86,7 +86,7 @@ It fails safe: an API error is a warning, and that PR, repo, channel or page is 
 | `PTO_CALENDAR_URL` | Org secret | Rippling PTO calendar feed |
 | `REVIEW_PEOPLE` | Org variable | Names and Slack IDs (see `ReviewConfig/`) |
 | `REVIEW_SLA_SLACK_BOT_TOKEN`, `REVIEW_SLA_SLACK_CHANNEL` | Org secret, variable | Slack app with `chat:write`, invited to the digest channel |
-| `CONFLUENCE_URL`, `CONFLUENCE_USER`, `CONFLUENCE_API_TOKEN` | Org variables, secret | Base URL ending in `/wiki`, and the email and API token of an account that can edit the page. A scoped (service account) token uses `https://api.atlassian.com/ex/confluence/<cloud id>/wiki` |
+| `CONFLUENCE_URL`, `CONFLUENCE_USER`, `CONFLUENCE_API_TOKEN` | Org variables, secret | Base URL ending in `/wiki`, and the email and API token of an account that can edit the page. A scoped (service account) token uses `https://api.atlassian.com/ex/confluence/<cloud id>/wiki`, with `read:page:confluence` and `write:page:confluence`. The page is read and written through the v2 pages API |
 | `REVIEW_SLA_PAGE_ID` | Org variable | The dashboard page |
 
 The org secrets and variables have to be visible to the repo that runs the job. The workflow:

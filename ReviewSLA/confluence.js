@@ -44,9 +44,9 @@ async function updateDashboard({ baseUrl, user, token, pageId, body, fetch = glo
     accept: 'application/json',
     'content-type': 'application/json',
   };
-  const url = `${baseUrl.replace(/\/$/, '')}/rest/api/content/${pageId}`;
-  const current = await fetch(`${url}?expand=version`, { headers });
-  if (!current.ok) throw new Error(`Confluence: reading the page returned HTTP ${current.status}`);
+  const url = `${baseUrl.replace(/\/$/, '')}/api/v2/pages/${pageId}`;
+  const current = await fetch(url, { headers });
+  if (!current.ok) throw new Error(`Confluence: reading the page returned HTTP ${current.status}${await reason(current)}`);
   const page = await current.json();
   const message = `review-sla ${crypto.createHash('sha256').update(body).digest('hex').slice(0, 16)}`;
   if (page.version?.message === message) return false;
@@ -54,15 +54,26 @@ async function updateDashboard({ baseUrl, user, token, pageId, body, fetch = glo
     method: 'PUT',
     headers,
     body: JSON.stringify({
-      id: pageId,
-      type: 'page',
+      id: String(pageId),
+      status: 'current',
       title: page.title,
       version: { number: page.version.number + 1, minorEdit: true, message },
-      body: { storage: { value: body, representation: 'storage' } },
+      body: { representation: 'storage', value: body },
     }),
   });
-  if (!update.ok) throw new Error(`Confluence: updating the page returned HTTP ${update.status}`);
+  if (!update.ok) throw new Error(`Confluence: updating the page returned HTTP ${update.status}${await reason(update)}`);
   return true;
+}
+
+// The start of an error response's body, so a warning says why without dumping a whole HTML error
+// page into the log.
+async function reason(response) {
+  try {
+    const text = (await response.text()).replace(/\s+/g, ' ').trim();
+    return text ? `: ${text.slice(0, 200)}` : '';
+  } catch {
+    return '';
+  }
 }
 
 module.exports = { renderDashboard, updateDashboard };
